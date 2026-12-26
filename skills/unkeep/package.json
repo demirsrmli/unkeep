@@ -1,0 +1,8 @@
+{
+  "name":"unkeep",
+  "version":"0.1.0",
+  "private":true,
+  "license":"MIT",
+  "engines":{"node":">=20.9"},
+  "dependencies":{"sharp":"0.35.6"}
+}
