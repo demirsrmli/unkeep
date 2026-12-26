@@ -1,23 +1,35 @@
 ---
 name: unkeep
-description: Compare aligned image revisions and selectively undo unwanted AI edits. Use when someone wants to find when a logo, stitch, label, face detail or other area changed, restore it from a known good image, or check whether edits touched a protected region. Also handles Turkish requests such as “ilk görseldeki logoyu geri getir, yeni fon kalsın”.
+description: Find when a detail changed across aligned image revisions, copy selected pixels from a previous draft, or verify a repair. Use for selective undo after an AI edit, missing accents, altered product labels and requests such as “ilk görseldeki dikişi geri getir, yeni taban kalsın”.
 ---
 
 # Unkeep
 
-Use the local script when the user requests exact pixel restoration with Unkeep and the host permits it. Keep inputs local. Never overwrite the source files.
+Identify the approved reference, the latest draft and the detail to preserve. Use only the files the user has supplied or made available. Ask for the earlier draft if it is missing. Never assume access to an editor’s internal history.
 
-1. Identify the approved reference and the latest revision. Use the supplied order, filenames and instructions. Resolve any genuine ambiguity about which version is approved. Never claim access to an editor's hidden history.
-2. Inspect the images at native resolution. Check position, perspective, subject scale, occlusion and lighting around the requested detail. Equal dimensions alone do not establish alignment. If the region has moved or the source is missing, explain the issue and request a compatible revision. Never invent replacement pixels.
-3. Use Node.js 20.9+ with Sharp. Run the commands from this skill's directory, passing absolute file paths. If Sharp is missing, install the package dependencies in a writable working copy with `npm install --no-audit --no-fund`. Keep the scripts and package.json together.
-4. Choose a tight box using top-left x,y,width,height in oriented pixels. For an irregular detail or overlapping edits use an aligned black and white mask with `--mask /path/mask.png` instead. White selects. Black and transparent pixels protect. If the intended boundary is ambiguous, ask for a marked selection before restoring.
-5. Scan all supplied revisions from the approved reference forward. Use a fresh map filename. Omit the selection to scan the entire frame.
+## Check alignment
+
+Inspect the images at native size. Compare landmarks around the detail. If the object has moved, changed angle or become covered, explain why a direct copy would fail and ask for an aligned source. Check both the lighting and any nearby changes the user wants to keep.
+
+Use coordinates after orientation correction, measured from the top left. Write each box as x,y,width,height in pixels. Repeat `--box` for separate details. Use `--mask selection.png` instead for irregular shapes. The full-size mask should be white where you want the old pixels and black elsewhere. Transparent pixels are protected. Avoid including a new edit in the selection.
+
+## Run locally
+
+Use Node.js 20.9 or later. Run the bundled commands from the skill directory with absolute paths for the user's files. If Sharp is unavailable, copy package.json and scripts into a writable working directory and run `npm install --no-audit --no-fund` there. Keep image processing local.
+
+For an inspection, supply the approved image first and the later revisions in order.
 
 ```sh
-node scripts/unkeep.cjs scan good.png intermediate.png latest.png --box 10,20,80,40 --map changes.png
-node scripts/unkeep.cjs restore good.png latest.png --box 10,20,80,40 --out restored.png
+node scripts/unkeep.cjs scan first.png second.png last.png --box 60,44,56,52 --threshold 0 --map diff.png
 ```
 
-Compare the named region visually before deciding which revision to use. The scan compares every candidate with the first image. A pixel counts when any decoded RGBA channel differs by more than 12. The first revision with at least 1% changed pixels is flagged. Change these defaults using `--threshold` and `--percent`. For an exact audit use threshold 0 and read the changed counts. Treat a flag as a lead. Compression, intentional edits or lighting may explain it. The transparent red map shows only the last image against the first.
+Read the changed counts. The first flag indicates when the selected area crossed the percentage threshold relative to the approved image. The map compares only the last and first files. Inspect the actual change before attributing it to an error. Recompression alone can move pixel values. Stop here if the user only asked for an audit.
 
-For an audit only, stop after scanning. For restoration, pass just the approved source and current image. Every pixel in the selection is replaced. Inspect the exported PNG at the boundary for seams and collateral changes inside the selection. Refine the mask when needed. Report the source, measured change and outside verification. Deliver the PNG through the host's file workflow. Explain that guarantees refer to decoded 8-bit sRGB pixels, excluding metadata and original file encoding.
+For a repair, use a new output path. Restore already verifies the encoded PNG. To check a file after another application has saved it, run verify with the same selection.
+
+```sh
+node scripts/unkeep.cjs restore first.png last.png --box 60,44,56,52 --out fixed.png
+node scripts/unkeep.cjs verify first.png last.png fixed.png --box 60,44,56,52
+```
+
+Read the JSON even when verify exits with status 2. Report any mismatched pixels inside or outside the selection. Review the boundary for visible seams before delivering a repair. Give the user the PNG and a brief account of which revision supplied the pixels. Limit fidelity claims to decoded 8-bit sRGB values.

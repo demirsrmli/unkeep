@@ -1,50 +1,58 @@
-![Unkeep — Selective undo for AI edits](demo/wordmark.svg)
+![Unkeep 1.1. An enlarged view of the restored dot over İ beside an İstanbul ferry poster.](demo/proof.png)
 
-You asked for an orange camera. Somewhere along the way, **LUMA** became **LUWA**. Unkeep copies the correct lettering from an approved image and checks every pixel outside the selection against the latest revision.
+Unkeep copies part of an earlier image onto a later one. It works well when a small detail changes during an AI edit and the two images still line up.
 
-| Approved · V1 | Latest · V3 | Restored |
-| :---: | :---: | :---: |
-| ![Silver camera labeled LUMA](demo/v1.png) | ![Orange camera with the wrong LUWA label](demo/v3.png) | ![Orange camera labeled LUMA](demo/restored.png) |
+On the ferry poster, the second draft lost the dot over **İ**. The third changed the colors. We want the lettering from the first draft and the blue water from the third.
 
-[Watch the 16-second demo](https://github.com/demirsrmli/unkeep/raw/refs/heads/main/demo/unkeep.mp4) · [Agent instructions](skills/unkeep/SKILL.md) · [MIT license](LICENSE)
+[Download the offline editor](https://github.com/demirsrmli/unkeep/raw/refs/heads/main/Unkeep.html) · [Watch the 16-second demo](https://github.com/demirsrmli/unkeep/raw/refs/heads/main/demo/unkeep.mp4)
 
-## Ask your agent
+## Try it in a browser
 
-Unkeep is an agent skill with a local Node.js tool. The agent interprets the request and locates the detail. The tool measures changes, copies the chosen pixels and verifies the resulting PNG. It makes no network requests. Your agent may have its own file handling policies.
+Open the downloaded HTML file. Switch between **Latest** and **Result** to see the dot come back. Drag a new rectangle to see what else changed. **Save PNG** exports the result without the selection outline.
+
+To use your own images, choose **Original** and **Latest** in the file panel. Both images must have the same dimensions. The editor works offline and accepts still PNG, JPEG and WebP files up to 16 megapixels each. It copies one rectangle at a time. Browsers can round color values in translucent areas. Use the command line for pixel verification.
+
+## Use the agent skill
 
 ```sh
 npx skills add demirsrmli/unkeep --skill unkeep
 ```
 
-Attach the aligned images in order and try this prompt.
+Give the agent the files in order and describe what to keep.
 
-> Use $unkeep to check the camera label across these three images. The first one is correct. Find the first revision where it changed, restore just the label on the latest image, and verify that the rest stayed the same.
+> Use $unkeep to find when the dot over İ disappeared. Bring it back from the first draft and keep the colors in the last one.
 
-The agent needs access to the files and a shell with Node.js 20.9 or later and the Sharp dependency declared in the skill folder. You can also run the script directly.
+The [skill](skills/unkeep/SKILL.md) needs a shell, Node.js 20.9 or later and Sharp. It runs the image operations locally. Your agent's own file handling policies still apply.
 
-## Reproduce the example
+## Reproduce the repair
+
+The [original](demo/v1.png), [second draft](demo/v2.png) and [latest draft](demo/v3.png) are controlled examples. The title uses [Dubnium Serif](https://github.com/demirsrmli/dubnium-sans-serif-variable).
 
 ```sh
 git clone https://github.com/demirsrmli/unkeep.git
 cd unkeep
 npm install --prefix skills/unkeep --no-audit --no-fund
-node skills/unkeep/scripts/unkeep.cjs scan demo/v1.png demo/v2.png demo/v3.png --box 128,191,216,68 --map drift.png
-node skills/unkeep/scripts/unkeep.cjs restore demo/v1.png demo/v3.png --box 128,191,216,68 --out fixed.png
-node --test tests/unkeep.test.cjs
+node skills/unkeep/scripts/unkeep.cjs scan demo/v1.png demo/v2.png demo/v3.png --box 60,44,56,52 --threshold 0
+node skills/unkeep/scripts/unkeep.cjs restore demo/v1.png demo/v3.png --box 60,44,56,52 --out fixed.png
+node skills/unkeep/scripts/unkeep.cjs verify demo/v1.png demo/v3.png fixed.png --box 60,44,56,52
 ```
 
-These three purpose-built test images simulate a lettering error followed by a color change. The scan first flags [V2](demo/v2.png). In the final image, **1,295 pixels** were restored and **785,312 pixels** outside the selection were verified unchanged. The scan counts 1,250 differences because its default threshold ignores small differences. Restoration copies every selected pixel.
+The first difference appears in draft 2. Restoring the dot changes 648 pixels in a 56 × 52 box. All 1,455,088 pixels outside the box match draft 3. Compare your output with the [reference PNG](demo/restored.png).
 
-## Choose the region
+## Command reference
 
-- `--box x,y,width,height` uses pixels measured from the top-left after orientation correction.
-- `--mask region.png` selects irregular areas. Use a full-size black and white mask. White selects, black or transparent protects. The mask is binary, with no feathering.
-- `scan` compares each image to the first. Omit the region for a full-frame check. The optional map marks differences between the first and last images in red.
-- `--threshold 12 --percent 1` flags a revision when at least 1% of selected pixels differ by more than 12 in any RGBA channel. Use `--threshold 0` to count every difference.
-- `restore` takes two images, the approved source followed by the latest version. Use a fresh PNG output path. Existing files are never replaced.
+| Command | What it checks |
+| --- | --- |
+| `scan` | Compares each revision with the first. Add `--map changes.png` to mark differences between the first and last images in red. |
+| `restore` | Copies the selected pixels and checks the encoded PNG before writing a new file. Existing files are protected. |
+| `verify` | Checks a saved result against both inputs. Exit code 2 means a mismatch. Look at `wrongInside` and `changedOutside` to locate the problem. |
 
-## Limits
+Use `--box x,y,width,height` with coordinates measured from the top left after orientation correction. Repeat the option to select several areas in one pass. Overlaps count once. For irregular shapes, use `--mask region.png` instead. White selects the original. Black and transparent areas keep the latest version. Only scan can run without a selection.
 
-Use aligned, same-size static 8-bit PNG, JPEG or WebP images up to 25 megapixels. The script compares decoded sRGB pixels. It does not preserve metadata, infer intent or recover missing revisions. Recompression and lighting changes can trigger a flag. Objects that moved, rotated or became obscured need manual alignment or another source. All changes inside the selected area are replaced, so inspect the edges before publishing.
+By default, scan counts a pixel when any RGBA channel differs by more than 12. It flags a revision once 1% of the selection changes. Adjust these limits with `--threshold` and `--percent`. Compression can trigger a flag.
 
-Created by [Demir Sürmeli](https://github.com/demirsrmli).
+The CLI reads aligned 8-bit still PNG, JPEG and WebP images up to 25 megapixels. It checks decoded sRGB pixels and discards metadata. If an object moved, rotated or changed lighting, a direct copy can leave a visible edge.
+
+Run the tests with `node --test tests/unkeep.test.cjs`.
+
+[Demir Sürmeli](https://github.com/demirsrmli) · [MIT license](LICENSE)

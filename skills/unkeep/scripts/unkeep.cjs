@@ -3,12 +3,13 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const {parseArgs} = require('node:util');
-const help = `unkeep 0.1 • use registered images, oldest first
+const help = `Unkeep 1.1.0 | Supply aligned images, oldest first.
   node unkeep.cjs scan a.png b.png c.png [--box x,y,w,h | --mask region.png]
                    [--threshold 12] [--percent 1] [--map changes.png]
   node unkeep.cjs restore good.png latest.png (--box x,y,w,h | --mask region.png)
                    --out restored.png
-Masks select opaque white and protect black or transparent pixels. Hard edges.
+  node unkeep.cjs verify good.png latest.png output.png (--box x,y,w,h | --mask region.png)
+Repeat --box to select more than one region. Masks select opaque white and protect black or transparent pixels. Hard edges.
 Output files must be new. All paths are local.`;
 
 function check(ok, message) {
@@ -17,14 +18,16 @@ function check(ok, message) {
 
 async function run() {
   const {values:opt, positionals:[mode,...files]} = parseArgs({allowPositionals:true,
-    options:Object.fromEntries(['box','mask','out','map','percent','threshold'].map(k=>[k,{type:'string'}]))});
-  check(['scan','restore'].includes(mode) && files.length >= 2, help);
+    options:Object.fromEntries(['box','mask','out','map','percent','threshold'].map(k=>[k,{type:'string',multiple:k==='box'}]))});
+  check(['scan','restore','verify'].includes(mode) && files.length >= 2, help);
   const restore = mode === 'restore';
-  const allowed = restore ? ['box','mask','out'] : ['box','mask','map','threshold','percent'];
+  const verify = mode === 'verify';
+  const allowed = verify ? ['box','mask'] : restore ? ['box','mask','out'] : ['box','mask','map','threshold','percent'];
   for (const [key,value] of Object.entries(opt)) {
-    check(allowed.includes(key) && value.trim(), 'Invalid option for '+mode+': --'+key);
+    check(allowed.includes(key) && [value].flat().every(s=>s.trim()), 'Invalid option for '+mode+': --'+key);
   }
   check(!(opt.box && opt.mask), 'Choose either box or mask.');
+  if (verify) check(files.length===3 && (opt.box || opt.mask),help);
   if (restore) check(files.length===2 && opt.out && (opt.box || opt.mask), help);
   const threshold=Number(opt.threshold ?? 12), percent=Number(opt.percent ?? 1);
   check(Number.isInteger(threshold) && threshold>=0 && threshold<255, 'Threshold must be 0..254.');
@@ -56,11 +59,12 @@ async function run() {
       region[i]=Number(mask[k+3]>=128 && (mask[k]+mask[k+1]+mask[k+2])>=384);
     }
   } else {
-    const box = opt.box ?? ('0,0,'+width+','+height);
-    check(/^\d+,\d+,\d+,\d+$/.test(box),'Use x,y,width,height.');
-    const [x,y,w,h]=box.split(',').map(Number);
-    check(w>0 && h>0 && x+w<=width && y+h<=height,'Selection outside image.');
-    for(let r=y;r<y+h;r++) region.fill(1,r*width+x,r*width+x+w);
+    for (const box of opt.box ?? ['0,0,'+width+','+height]) {
+      check(/^\d+,\d+,\d+,\d+$/.test(box),'Use x,y,width,height.');
+      const [x,y,w,h]=box.split(',').map(Number);
+      check(w>0 && h>0 && x+w<=width && y+h<=height,'Selection outside image.');
+      for(let r=y;r<y+h;r++) region.fill(1,r*width+x,r*width+x+w);
+    }
   }
   const selected=region.reduce((a,b)=>a+b,0);
   check(selected,'Empty selection.');
@@ -72,7 +76,23 @@ async function run() {
     await fs.writeFile(target,png,{flag:'wx'});
     report.output=path.basename(target);
   }
-  if(restore) {
+  function audit(current, candidate) {
+    let changedOutside=0, wrongInside=0;
+    for (let i=0;i<size;i++) {
+      const k=i*4;
+      const expected=region[i]?source:current;
+      if (candidate.readUInt32LE(k)!==expected.readUInt32LE(k)) {
+        if (region[i]) wrongInside++;
+        else changedOutside++;
+      }
+    }
+    return {verifiedOutside:size-selected,changedOutside,wrongInside,ok:!wrongInside && !changedOutside};
+  }
+  if (verify) {
+    const current=await load(files[1]);
+    Object.assign(report,audit(current,await load(files[2])));
+    if (!report.ok) process.exitCode=2;
+  } else if(restore) {
     const current=await load(files[1]);
     const result=Buffer.from(current);
     let changed=0;
@@ -83,12 +103,9 @@ async function run() {
     }
     const png=await encode(result);
     const decoded=await sharp(png).raw().toBuffer();
-    for(let i=0;i<size;i++){
-      const expected=region[i]?source:current;
-      check(decoded.readUInt32LE(i*4)===expected.readUInt32LE(i*4),'PNG verification failed.');
-    }
+    Object.assign(report,{changed},audit(current,decoded));
+    check(report.ok,'PNG verification failed.');
     await save(png);
-    Object.assign(report,{changed,verifiedOutside:size-selected,changedOutside:0});
   } else {
     const map=opt.map ? Buffer.alloc(size*4) : null;
     Object.assign(report,{threshold,percent,firstFlagged:null,revisions:[]});

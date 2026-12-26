@@ -59,8 +59,32 @@ test('reject different dimensions and empty masks',async()=>{
 });
 test('demo matches the published result',async()=>{
   const demo=n=>path.join(__dirname,'../demo/'+n+'.png');
-  const r=ok('restore',demo('v1'),demo('v3'),'--box','128,191,216,68','--out',file('result'));
-  assert.equal(r.changed,1295);
-  assert.equal(r.verifiedOutside,785312);
+  const r=ok('restore',demo('v1'),demo('v3'),'--box','60,44,56,52','--out',file('result'));
+  assert.equal(r.changed,648);
+  assert.equal(r.verifiedOutside,1455088);
   assert.deepEqual(await pixels(file('result')),await pixels(demo('restored')));
+});
+test('verify detects both missing repairs and collateral damage',()=>{
+  const region=['--box','1,0,1,1'];
+  const missing=cli('verify',a,c,c,...region);
+  assert.equal(missing.status,2);
+  assert.equal(JSON.parse(missing.stdout).wrongInside,1);
+  const collateral=cli('verify',a,c,a,...region);
+  assert.equal(collateral.status,2);
+  assert.equal(JSON.parse(collateral.stdout).changedOutside,2);
+  assert.equal(ok('verify',a,c,out,'--mask',m).ok,true);
+});
+test('disjoint rectangles work in a single pass, overlaps count once',async()=>{
+  const boxes=['--box','0,0,1,1','--box','2,0,1,1','--box','2,0,1,1'];
+  const dest=file('two');
+  assert.equal(ok('restore',a,c,...boxes,'--out',dest).selected,2);
+  assert.equal(ok('verify',a,c,dest,...boxes).ok,true);
+  assert.deepEqual(await pixels(dest), await pixels(out));
+  assert.equal(ok('scan',a,c,...boxes).selected,2);
+});
+test('the dot in İstanbul disappears in the second proof',()=>{
+  const files=[1,2,3].map(n=>path.join(__dirname,'../demo/v'+n+'.png'));
+  const s=ok('scan',...files,'--box','60,44,56,52','--threshold','0');
+  assert.equal(s.firstFlagged,2);
+  assert.equal(s.revisions[0].changed,648);
 });

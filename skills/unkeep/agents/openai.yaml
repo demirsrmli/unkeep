@@ -1,4 +1,4 @@
 interface:
   display_name: "Unkeep"
-  short_description: "Restore a detail from an earlier image revision"
-  default_prompt: "Use $unkeep to find when the camera label changed and restore it without touching the latest background."
+  short_description: "Copy a detail between image revisions"
+  default_prompt: "Use $unkeep to bring back the dot over İ from my first draft and keep the colors in my latest one."
